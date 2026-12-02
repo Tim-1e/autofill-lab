@@ -1,0 +1,966 @@
+<!doctype html>
+<html lang="zh-CN" dir="ltr" data-theme="system" data-theme-mode="system">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'none'; connect-src 'none'; base-uri 'none';" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="description" content="纯前端静态、零数据上传的浏览器自动填充（Autofill）综合测试台，覆盖支付卡、边界变体、地址、密码管理、OTP、IBAN、会员卡及 Shadow DOM。" />
+  <title>Autofill Lab · 浏览器自动填充安全测试台</title>
+  <script>
+    (function () {
+      try {
+        var qsTheme = new URLSearchParams(window.location.search).get('theme');
+        var mode = (qsTheme === 'light' || qsTheme === 'dark' || qsTheme === 'system')
+          ? qsTheme
+          : (localStorage.getItem('autofill-lab-theme') || 'system');
+        if (mode !== 'light' && mode !== 'dark' && mode !== 'system') mode = 'system';
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var resolved = mode === 'system' ? (prefersDark ? 'dark' : 'light') : mode;
+        document.documentElement.setAttribute('data-theme-mode', mode);
+        document.documentElement.setAttribute('data-theme', resolved);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top" aria-label="Autofill Lab 返回顶部">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="4.5" width="19" height="15" rx="3"></rect>
+            <path d="M2.5 10h19"></path>
+            <path d="M7 15h4"></path>
+            <path d="M15.5 15h2"></path>
+          </svg>
+        </span>
+        <span class="brand-title">Autofill Lab</span>
+      </a>
+
+      <span id="contextBadge" class="badge" data-tone="neutral" role="status" title="当前安全上下文与连接协议">
+        <i class="dot" aria-hidden="true"></i>
+        <span id="contextText">检测中…</span>
+      </span>
+
+      <div class="topbar-spacer"></div>
+
+      <div class="topbar-actions">
+        <label class="toggle-chip toggle-inspect" title="可视化表单边界与字段 autocomplete 属性（快捷键 I）">
+          <input type="checkbox" id="inspectToggle" />
+          <span>属性透视</span>
+          <kbd>I</kbd>
+        </label>
+
+        <label class="toggle-chip toggle-lab-af" title="切换保留浏览器原生自动填充背景或统一 Lab 高亮">
+          <input type="checkbox" id="labAfToggle" />
+          <span>Lab 高亮</span>
+        </label>
+
+        <button type="button" class="icon-btn" id="rtlBtn" aria-pressed="false" aria-label="切换 LTR / RTL 文字方向" title="切换 LTR / RTL 文字方向">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M17 4l4 4-4 4"></path>
+            <path d="M3 8h18"></path>
+            <path d="M7 20l-4-4 4-4"></path>
+            <path d="M21 16H3"></path>
+          </svg>
+          <span id="rtlLabel" class="btn-tag mono">LTR</span>
+        </button>
+
+        <div class="theme-segmented" role="group" aria-label="主题切换（快捷键 T 循环切换）">
+          <button type="button" class="seg-btn" data-theme-set="system" aria-pressed="true" aria-label="跟随系统" title="跟随系统">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"></path></svg>
+          </button>
+          <button type="button" class="seg-btn" data-theme-set="light" aria-pressed="false" aria-label="浅色主题" title="浅色主题">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>
+          </button>
+          <button type="button" class="seg-btn" data-theme-set="dark" aria-pressed="false" aria-label="暗色主题" title="暗色主题">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"></path></svg>
+          </button>
+        </div>
+
+        <button type="button" class="icon-btn log-toggle-btn" id="logToggleBtn" aria-expanded="false" aria-controls="telemetryPanel" aria-label="打开或关闭实时诊断日志（快捷键 L）" title="实时诊断日志（快捷键 L）">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14"></path></svg>
+          <span id="logBadgeCount" class="btn-count mono">0</span>
+        </button>
+
+        <details class="more-menu" id="moreMenu">
+          <summary class="icon-btn" aria-label="更多操作" title="更多操作">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
+          </summary>
+          <div class="menu-pop" role="menu">
+            <button type="button" class="menu-item" id="rtlMenuBtn" role="menuitem">切换文字方向（LTR / RTL）</button>
+            <button type="button" class="menu-item" id="resetAllBtn" role="menuitem">清空全部表单（需确认）</button>
+            <button type="button" class="menu-item" id="shortcutHelpBtn" role="menuitem">快捷键说明（I / L / T / 1-9）</button>
+          </div>
+        </details>
+      </div>
+    </div>
+  </header>
+
+  <div id="top" class="shell">
+    <aside class="sidebar" aria-label="测试模块导航">
+      <div class="nav-group">
+        <div class="nav-heading">支付与金融</div>
+        <a class="nav-link is-active" href="#sec-card" data-sec="sec-card"><span class="nav-num">01</span>支付卡 · 标准与分栏</a>
+        <a class="nav-link" href="#sec-card-edge" data-sec="sec-card-edge"><span class="nav-num">02</span>支付卡边界与基线</a>
+        <a class="nav-link" href="#sec-iban" data-sec="sec-iban"><span class="nav-num">03</span>IBAN 与会员卡</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-heading">身份与联系</div>
+        <a class="nav-link" href="#sec-profile" data-sec="sec-profile"><span class="nav-num">04</span>个人资料与动态字段</a>
+        <a class="nav-link" href="#sec-sections" data-sec="sec-sections"><span class="nav-num">05</span>账单与收货双区块</a>
+        <a class="nav-link" href="#sec-auth" data-sec="sec-auth"><span class="nav-num">06</span>登录与密码管理</a>
+        <a class="nav-link" href="#sec-otp" data-sec="sec-otp"><span class="nav-num">07</span>一次性验证码 OTP</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-heading">对照与前沿</div>
+        <a class="nav-link" href="#sec-off" data-sec="sec-off"><span class="nav-num">08</span>无结构与 off 同构对照</a>
+        <a class="nav-link" href="#sec-modern" data-sec="sec-modern"><span class="nav-num">09</span>动态注入与 Shadow DOM</a>
+      </div>
+
+      <div class="sidebar-pledge">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <path d="M9 12l2 2 4-4"></path>
+        </svg>
+        <span>CSP <code>form-action 'none'</code> 硬拦截，本地零上传</span>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <section class="intro">
+        <p class="eyebrow">AUTOFILL LAB · 独立测试工具</p>
+        <h1>浏览器自动填充安全测试台</h1>
+        <p class="lede"><strong>请只用测试数据，勿填真实卡号、密码或验证码。</strong> 模拟提交会在本页显示脱敏预览。浏览器和扩展仍可能读取或保存填入的内容。</p>
+        <ul class="intro-meta">
+          <li><b>9</b> 个测试模块</li>
+          <li><b>50+</b> 规范字段</li>
+          <li><b id="heroExtReq" class="ok">0</b> 外部请求</li>
+          <li>协议 <b id="heroProto" class="mono">—</b></li>
+          <li>安全上下文 <b id="heroSecure">—</b></li>
+        </ul>
+        <div id="protocolAlert" class="callout" data-tone="warn" hidden></div>
+      </section>
+
+      <!-- 01. 支付卡标准与分栏 + 迷你卡面 BIN 诊断 -->
+      <section id="sec-card" class="card-panel" aria-labelledby="sec-card-h">
+        <header class="panel-head">
+          <span class="panel-index">01</span>
+          <div class="panel-titles">
+            <h2 id="sec-card-h">支付卡 · 标准与分栏</h2>
+            <p>验证 <code>cc-name</code> / <code>cc-number</code> / <code>cc-exp</code>（单框）与 <code>cc-exp-month</code> / <code>cc-exp-year</code>（分栏）下的付款方式识别与本地 BIN 解析。</p>
+          </div>
+          <div class="panel-actions">
+            <div class="mini-tabs" role="tablist" aria-label="支付卡表单布局">
+              <button type="button" class="mini-tab is-active" id="tab-cc-std" data-cc-mode="standard" role="tab" aria-selected="true" aria-controls="panel-cc-std" tabindex="0">标准单框</button>
+              <button type="button" class="mini-tab" id="tab-cc-spl" data-cc-mode="split" role="tab" aria-selected="false" aria-controls="panel-cc-spl" tabindex="-1">分栏下拉</button>
+            </div>
+          </div>
+        </header>
+
+        <div class="card-split-grid">
+          <div class="form-col">
+            <div id="panel-cc-std" role="tabpanel" aria-labelledby="tab-cc-std">
+              <form id="form-cc-standard" class="lab-form" data-form-label="支付卡（标准单框）" autocomplete="on" novalidate>
+                <div class="field">
+                  <label for="cc-std-name">持卡人姓名</label>
+                  <input id="cc-std-name" name="ccname" type="text" autocomplete="cc-name" data-sensitivity="pii" placeholder="Name on card" />
+                </div>
+                <div class="field">
+                  <label for="cc-std-number">银行卡号</label>
+                  <input id="cc-std-number" name="cardnumber" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="cc-number" data-sensitivity="card" data-bin-source="true" placeholder="点击触发浏览器支付方式填充" />
+                </div>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="cc-std-exp">有效期（MM/YY）</label>
+                    <input id="cc-std-exp" name="exp-date" type="text" dir="ltr" class="mono ltr-field" autocomplete="cc-exp" data-sensitivity="none" placeholder="MM / YY" />
+                  </div>
+                  <div class="field">
+                    <label for="cc-std-csc">安全码（CVC）</label>
+                    <input id="cc-std-csc" name="cvc" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="cc-csc" data-sensitivity="secret" maxlength="4" placeholder="3-4 位" />
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="primary-btn">本地模拟提交</button>
+                  <button type="reset" class="ghost-btn">重置</button>
+                </div>
+              </form>
+            </div>
+
+            <div id="panel-cc-spl" role="tabpanel" aria-labelledby="tab-cc-spl" hidden>
+              <form id="form-cc-split" class="lab-form" data-form-label="支付卡（分栏下拉）" autocomplete="on" novalidate>
+                <div class="field">
+                  <label for="cc-spl-name">持卡人姓名</label>
+                  <input id="cc-spl-name" name="name" type="text" autocomplete="cc-name" data-sensitivity="pii" placeholder="Name on card" />
+                </div>
+                <div class="field">
+                  <label for="cc-spl-number">银行卡号</label>
+                  <input id="cc-spl-number" name="CCNo" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="cc-number" data-sensitivity="card" data-bin-source="true" placeholder="Credit card number" />
+                </div>
+                <div class="field-row three">
+                  <div class="field">
+                    <label for="cc-spl-month">月份</label>
+                    <select id="cc-spl-month" name="CCExpiresMonth" autocomplete="cc-exp-month" data-sensitivity="none">
+                      <option value="">MM</option>
+                      <option value="01">01</option><option value="02">02</option><option value="03">03</option>
+                      <option value="04">04</option><option value="05">05</option><option value="06">06</option>
+                      <option value="07">07</option><option value="08">08</option><option value="09">09</option>
+                      <option value="10">10</option><option value="11">11</option><option value="12">12</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="cc-spl-year">年份</label>
+                    <select id="cc-spl-year" name="CCExpiresYear" autocomplete="cc-exp-year" data-sensitivity="none">
+                      <option value="">YYYY</option>
+                      <option value="2025">2025</option><option value="2026">2026</option><option value="2027">2027</option>
+                      <option value="2028">2028</option><option value="2029">2029</option><option value="2030">2030</option>
+                      <option value="2031">2031</option><option value="2032">2032</option><option value="2033">2033</option>
+                      <option value="2034">2034</option><option value="2035">2035</option><option value="2036">2036</option>
+                      <option value="2037">2037</option><option value="2038">2038</option><option value="2039">2039</option>
+                      <option value="2040">2040</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="cc-spl-csc">CVC</label>
+                    <input id="cc-spl-csc" name="cvc" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="cc-csc" data-sensitivity="secret" maxlength="4" placeholder="CVC" />
+                  </div>
+                </div>
+                <div class="form-actions">
+                  <button type="submit" class="primary-btn">本地模拟提交</button>
+                  <button type="reset" class="ghost-btn">重置</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="preset-bar">
+              <span class="preset-label">虚拟测试卡号（仅满足 Luhn，不可用于真实支付）：</span>
+              <button type="button" class="chip-btn" data-cc-preset="simpsons"><span class="net-dot visa"></span>Visa 测试卡</button>
+              <button type="button" class="chip-btn" data-cc-preset="mastercard"><span class="net-dot mc"></span>Mastercard 测试卡</button>
+              <button type="button" class="chip-btn" data-cc-preset="amex"><span class="net-dot amex"></span>Amex 15位</button>
+            </div>
+          </div>
+
+          <aside id="binCard" class="bin-card" data-network="unknown" data-luhn="idle" aria-live="polite">
+            <div class="mini-card" dir="ltr">
+              <div class="mc-top">
+                <span class="chip" aria-hidden="true"></span>
+                <span id="mcNetwork" class="mc-network">CARD PREVIEW</span>
+              </div>
+              <div class="mc-pan" id="mcPan">
+                <span class="seg bin6">•••• ••</span><span class="seg bin8">••</span><span class="seg masked"> •••• </span><span class="seg last4">••••</span>
+              </div>
+              <div class="mc-foot">
+                <span>BIN INSPECTOR</span>
+                <span id="mcDigitsFoot">0 DIGITS</span>
+              </div>
+            </div>
+
+            <dl class="bin-metrics">
+              <div><dt>卡组织推测</dt><dd id="ccBrand">—</dd></div>
+              <div><dt>数字长度</dt><dd><span id="ccDigits" class="mono">0</span><meter id="ccMeter" min="0" max="16" value="0" aria-label="卡号长度进度"></meter></dd></div>
+              <div>
+                <dt>BIN · 6</dt>
+                <dd class="dd-copy"><span id="ccBin6" class="mono">—</span><button type="button" class="micro-btn" id="copyBinBtn" title="复制前 6 位 BIN 码">复制</button></dd>
+              </div>
+              <div><dt>BIN · 8</dt><dd id="ccBin8" class="mono">—</dd></div>
+              <div><dt>末 4 位</dt><dd id="ccLast4" class="mono">—</dd></div>
+              <div><dt>Luhn 校验</dt><dd id="ccLuhn"><span class="badge" data-tone="neutral">待输入</span></dd></div>
+            </dl>
+            <p class="bin-hint">仅在浏览器本地内存解析，日志与拦截预览默认仅留末 4 位。支持纯数字、空格与连字符。</p>
+          </aside>
+        </div>
+      </section>
+
+      <!-- 02. 支付卡边界与静态基线 -->
+      <section id="sec-card-edge" class="card-panel" aria-labelledby="sec-card-edge-h">
+        <header class="panel-head">
+          <span class="panel-index">02</span>
+          <div class="panel-titles">
+            <h2 id="sec-card-edge-h">支付卡边界与静态回归基线</h2>
+            <p>覆盖 <code>cc_only</code> 单卡号精简表、动态 CVC <code>maxlength</code>、JS 聚焦触发，以及初始静态声明与动态改写两类属性对抗场景。</p>
+          </div>
+        </header>
+
+        <div class="subgrid-2">
+          <!-- 2A: 纯卡号精简表 + 动态 MaxLength & JS 聚焦 -->
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>纯卡号精简表（<code>cc_only</code>）</h3>
+              <span class="badge" data-tone="accent">独立单字段</span>
+            </div>
+            <p class="subcard-desc">不包含姓名、有效期与 CVC，仅测试浏览器在最小支付表结构下的填充策略。</p>
+            <form id="form-cc-only" class="lab-form" data-form-label="纯卡号精简表 (cc_only)" autocomplete="on" novalidate>
+              <div class="field">
+                <label for="cc-only-number">银行卡号</label>
+                <input id="cc-only-number" name="cc_only_number" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="cc-number" data-sensitivity="card" data-bin-source="true" placeholder="仅含 cc-number 字段" />
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="primary-btn">本地模拟提交</button>
+                <button type="reset" class="ghost-btn">重置</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>动态 CVC MaxLength 与 JS 聚焦</h3>
+              <span class="badge" data-tone="neutral">maxlength=<span id="dynMaxlenBadge" class="mono">2</span></span>
+            </div>
+            <p class="subcard-desc">卡号发生变更后，JS 动态将 CVC 的 <code>maxlength</code> 由 <code>2</code> 改为 <code>4</code>；可测主动 <code>.focus()</code> 或载入自动聚焦。</p>
+            <form id="form-cc-dynamic" class="lab-form" data-form-label="支付卡（动态 MaxLength）" autocomplete="on" novalidate>
+              <div class="field">
+                <label for="dyn-cc-number">银行卡号</label>
+                <input id="dyn-cc-number" name="dyn_cc_no" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="cc-number" data-sensitivity="card" data-bin-source="true" placeholder="填入后触发 CVC maxlength 变更" />
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="dyn-cc-name">持卡人姓名</label>
+                  <input id="dyn-cc-name" name="dyn_cc_name" type="text" autocomplete="cc-name" data-sensitivity="pii" placeholder="Name" />
+                </div>
+                <div class="field">
+                  <label for="dyn-cc-cvc">CVC（初始限 2 位）</label>
+                  <input id="dyn-cc-cvc" name="dyn_cvc" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="cc-csc" data-sensitivity="secret" maxlength="2" placeholder="CVC" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="button" class="ghost-btn" id="jsFocusBtn">3 秒后 JS 聚焦</button>
+                <button type="button" class="ghost-btn" id="resetMaxlenBtn">恢复限长 2</button>
+              </div>
+              <label class="checkbox-line compact-check">
+                <input type="checkbox" id="autoFocusOnLoadCheck" />
+                <span>下次刷新页面时 3 秒后自动 JS 聚焦此卡号框（<code>cc_js_focus</code> 模式）</span>
+              </label>
+            </form>
+          </div>
+
+          <!-- 2C: 初始 HTML 静态误标基线 -->
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>静态误标基线（初始 DOM 声明）</h3>
+              <span class="badge" data-tone="danger">首次解析基线</span>
+            </div>
+            <p class="subcard-desc">页面初载即分别持有 4 种常见异常 <code>autocomplete</code> 令牌，独立测试首次启发式解析（不被动态改写干扰）。</p>
+            <div class="mini-baseline-grid">
+              <form id="form-base-otc" class="lab-form compact-form" data-form-label="静态基线 · one-time-code" novalidate>
+                <div class="field" data-expected-ac="cc-number">
+                  <label for="base-otc-cc">Credit card（误标 <code>one-time-code</code>）</label>
+                  <input id="base-otc-cc" name="CCNo_otc" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="one-time-code" data-sensitivity="card" data-bin-source="true" placeholder="autocomplete=one-time-code" />
+                </div>
+              </form>
+              <form id="form-base-bday" class="lab-form compact-form" data-form-label="静态基线 · bday-day" novalidate>
+                <div class="field" data-expected-ac="cc-number">
+                  <label for="base-bday-cc">Credit card（误标 <code>bday-day</code>）</label>
+                  <input id="base-bday-cc" name="CCNo_bday" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="bday-day" data-sensitivity="card" data-bin-source="true" placeholder="autocomplete=bday-day" />
+                </div>
+              </form>
+              <form id="form-base-garbage" class="lab-form compact-form" data-form-label="静态基线 · garbage" novalidate>
+                <div class="field" data-expected-ac="cc-number">
+                  <label for="base-garbage-cc">Credit card（乱码 <code>nope</code>）</label>
+                  <input id="base-garbage-cc" name="CCNo_garbage" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="nope" data-sensitivity="card" data-bin-source="true" placeholder="autocomplete=nope" />
+                </div>
+              </form>
+              <form id="form-base-off" class="lab-form compact-form" data-form-label="静态基线 · off" autocomplete="off" novalidate>
+                <div class="field" data-expected-ac="cc-number">
+                  <label for="base-off-cc">Credit card（显式 <code>off</code>）</label>
+                  <input id="base-off-cc" name="CCNo_off" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="off" data-sensitivity="card" data-bin-source="true" placeholder="autocomplete=off" />
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <!-- 2D: 动态改写属性实验台 -->
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>动态改写 <code>autocomplete</code> 实验台</h3>
+              <span class="badge" data-tone="warn">运行时重解析</span>
+            </div>
+            <p class="subcard-desc">在已渲染节点上动态切换 <code>autocomplete</code>，验证浏览器对运行时属性变更的响应（开启「属性透视」效果最佳）。</p>
+            <div class="field">
+              <label for="mutatorSelect">动态赋予卡号框的 <code>autocomplete</code> 值</label>
+              <select id="mutatorSelect">
+                <option value="cc-number">cc-number（标准正常）</option>
+                <option value="one-time-code">one-time-code（语义错配）</option>
+                <option value="bday-day">bday-day（语义错配）</option>
+                <option value="nope">nope（无效乱码）</option>
+                <option value="off">off（显式关闭）</option>
+                <option value="">（移除属性，纯靠 name/label 启发式）</option>
+              </select>
+            </div>
+            <form id="form-cc-mutator" class="lab-form" data-form-label="支付卡（动态属性实验）" novalidate>
+              <div class="field" data-expected-ac="cc-number">
+                <label for="mut-cc-number">Credit card number</label>
+                <input id="mut-cc-number" name="CCNo" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="cc-number" data-sensitivity="card" data-bin-source="true" placeholder="切换上方下拉后点击测试" />
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="mut-cc-exp">Expiry</label>
+                  <input id="mut-cc-exp" name="CCExp" type="text" dir="ltr" class="mono ltr-field" autocomplete="cc-exp" data-sensitivity="none" placeholder="MM/YY" />
+                </div>
+                <div class="field">
+                  <label for="mut-cc-cvc">CVC</label>
+                  <input id="mut-cc-cvc" name="cvc" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="cc-csc" data-sensitivity="secret" placeholder="CVC" />
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="primary-btn">本地模拟提交</button>
+                <button type="reset" class="ghost-btn">重置</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- 03. IBAN 与会员卡 -->
+      <section id="sec-iban" class="card-panel" aria-labelledby="sec-iban-h">
+        <header class="panel-head">
+          <span class="panel-index">03</span>
+          <div class="panel-titles">
+            <h2 id="sec-iban-h">国际银行账号（IBAN）与会员卡</h2>
+            <p>两者均属浏览器启发式识别场景；IBAN 提供本地国家长度与 Mod-97 校验，敏感账号在日志中自动脱敏保留末 4 位。</p>
+          </div>
+        </header>
+
+        <div class="subgrid-2">
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>IBAN 启发式识别</h3>
+              <span id="ibanBadge" class="badge" data-tone="neutral">未输入</span>
+            </div>
+            <form id="form-iban" class="lab-form" data-form-label="IBAN 表单" autocomplete="on" novalidate>
+              <div class="field">
+                <label for="iban-input">IBAN 账号</label>
+                <input id="iban-input" name="iban" type="text" dir="ltr" class="mono ltr-field" autocomplete="on" data-sensitivity="account" placeholder="例如 BE71096123456769" />
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="primary-btn">本地模拟提交</button>
+                <button type="button" class="ghost-btn" id="fillIbanDemo">测试 IBAN</button>
+                <button type="reset" class="ghost-btn">重置</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>会员卡（Loyalty Card）</h3>
+              <span class="badge" data-tone="neutral">启发式测试</span>
+            </div>
+            <form id="form-loyalty" class="lab-form" data-form-label="会员卡表单" autocomplete="on" novalidate>
+              <div class="field">
+                <label for="loyalty-program">会员计划</label>
+                <select id="loyalty-program" name="loyalty-program" data-sensitivity="none">
+                  <option value="CVS Pharmacy">CVS Pharmacy</option>
+                  <option value="Ikea">Ikea</option>
+                  <option value="DHL">DHL</option>
+                  <option value="Marriott Bonvoy">Marriott Bonvoy</option>
+                  <option value="Deutsche Bahn">Deutsche Bahn</option>
+                  <option value="Miles & More">Miles &amp; More</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="loyalty-number">会员卡号</label>
+                <input id="loyalty-number" name="loyalty-number" type="text" dir="ltr" class="mono ltr-field" data-sensitivity="account" placeholder="Loyalty number" />
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="primary-btn">本地模拟提交</button>
+                <button type="button" class="ghost-btn" id="fillLoyaltyDemo">示例卡号</button>
+                <button type="reset" class="ghost-btn">重置</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04. 个人资料与动态字段 -->
+      <section id="sec-profile" class="card-panel" aria-labelledby="sec-profile-h">
+        <header class="panel-head">
+          <span class="panel-index">04</span>
+          <div class="panel-titles">
+            <h2 id="sec-profile-h">个人资料与动态显隐字段</h2>
+            <p>覆盖 <code>given-name</code> / <code>family-name</code>、多行地址 <code>address-line1</code> / <code>address-line2</code>、动态显隐电话框与 RTL 地址测试样例。</p>
+          </div>
+        </header>
+
+        <form id="form-profile" class="lab-form" data-form-label="个人资料表单" autocomplete="on" novalidate>
+          <div class="field-row three">
+            <div class="field">
+              <label for="prof-given">名（Given Name）</label>
+              <input id="prof-given" name="given_name" type="text" autocomplete="given-name" data-sensitivity="pii" placeholder="First name" />
+            </div>
+            <div class="field">
+              <label for="prof-family">姓（Family Name）</label>
+              <input id="prof-family" name="family_name" type="text" autocomplete="family-name" data-sensitivity="pii" placeholder="Last name" />
+            </div>
+            <div class="field">
+              <label for="prof-org">公司 / 组织</label>
+              <input id="prof-org" name="company" type="text" autocomplete="organization" data-sensitivity="none" placeholder="Company" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="prof-addr1">地址行 1（街道与门牌）</label>
+              <input id="prof-addr1" name="address_line1" type="text" autocomplete="address-line1" data-sensitivity="pii" placeholder="Street address" />
+            </div>
+            <div class="field">
+              <label for="prof-addr2">地址行 2（楼层 / 公寓号）</label>
+              <input id="prof-addr2" name="address_line2" type="text" autocomplete="address-line2" data-sensitivity="pii" placeholder="Apt, suite, unit (optional)" />
+            </div>
+          </div>
+          <div class="field-row three">
+            <div class="field">
+              <label for="prof-city">城市</label>
+              <input id="prof-city" name="city" type="text" autocomplete="address-level2" data-sensitivity="pii" placeholder="City" />
+            </div>
+            <div class="field">
+              <label for="prof-state">州 / 省</label>
+              <select id="prof-state" name="state" autocomplete="address-level1" data-sensitivity="none">
+                <option value="">选择州/省</option>
+                <option value="CA">CA</option><option value="MA">MA</option><option value="NY">NY</option>
+                <option value="MD">MD</option><option value="OR">OR</option><option value="OH">OH</option>
+                <option value="IL">IL</option><option value="DC">DC</option><option value="DE">DE</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="prof-zip">邮编</label>
+              <input id="prof-zip" name="zip" type="text" dir="ltr" class="mono ltr-field" autocomplete="postal-code" data-sensitivity="pii" placeholder="ZIP / Postal" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="prof-country">国家 / 地区</label>
+              <input id="prof-country" name="country" type="text" autocomplete="country-name" data-sensitivity="none" placeholder="Country" />
+            </div>
+            <div class="field">
+              <label for="prof-email">电子邮箱</label>
+              <input id="prof-email" name="email" type="email" dir="ltr" class="ltr-field" autocomplete="email" data-sensitivity="pii" placeholder="name@example.com" />
+            </div>
+          </div>
+          <div id="profPhoneWrap" class="field" hidden>
+            <label for="prof-phone">电话号码（动态显现）</label>
+            <input id="prof-phone" name="phone" type="tel" dir="ltr" class="mono ltr-field" autocomplete="tel" data-sensitivity="pii" placeholder="Phone number" />
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="primary-btn">本地模拟提交</button>
+            <button type="button" class="ghost-btn" id="mockAjaxBtn">本地模拟 AJAX</button>
+            <button type="button" class="ghost-btn" id="togglePhoneBtn" aria-expanded="false" aria-controls="profPhoneWrap">显示隐藏电话框</button>
+            <button type="reset" class="ghost-btn">重置</button>
+          </div>
+        </form>
+
+        <div class="preset-bar">
+          <span class="preset-label">样例数据：</span>
+          <button type="button" class="chip-btn" data-profile-preset="simpsons">Simpsons</button>
+          <button type="button" class="chip-btn" data-profile-preset="superman">Superman</button>
+          <button type="button" class="chip-btn" data-profile-preset="rtl">RTL 阿拉伯语样例</button>
+        </div>
+      </section>
+
+      <!-- 05. 账单与收货双区块 -->
+      <section id="sec-sections" class="card-panel" aria-labelledby="sec-sections-h">
+        <header class="panel-head">
+          <span class="panel-index">05</span>
+          <div class="panel-titles">
+            <h2 id="sec-sections-h">账单与收货双区块</h2>
+            <p>使用 <code>section-billing billing</code> 与 <code>section-shipping shipping</code> 独立隔离两套地址；折叠时同步禁用收货 <code>&lt;fieldset&gt;</code> 以还原真实提交语义。</p>
+          </div>
+        </header>
+
+        <form id="form-sections" class="lab-form" data-form-label="账单与收货双区块" autocomplete="on" novalidate>
+          <fieldset class="section-box">
+            <legend class="section-legend">账单地址（Billing）</legend>
+            <div class="field-row">
+              <div class="field">
+                <label for="bill-name">姓名</label>
+                <input id="bill-name" name="b_name" type="text" autocomplete="section-billing billing name" data-sensitivity="pii" placeholder="Billing name" />
+              </div>
+              <div class="field">
+                <label for="bill-email">邮箱</label>
+                <input id="bill-email" name="b_email" type="email" dir="ltr" class="ltr-field" autocomplete="section-billing billing email" data-sensitivity="pii" placeholder="Billing email" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="bill-addr">街道地址</label>
+              <input id="bill-addr" name="b_address" type="text" autocomplete="section-billing billing street-address" data-sensitivity="pii" placeholder="Billing street" />
+            </div>
+            <div class="field-row three">
+              <div class="field">
+                <label for="bill-city">城市</label>
+                <input id="bill-city" name="b_city" type="text" autocomplete="section-billing billing address-level2" data-sensitivity="pii" placeholder="City" />
+              </div>
+              <div class="field">
+                <label for="bill-zip">邮编</label>
+                <input id="bill-zip" name="b_zip" type="text" dir="ltr" class="mono ltr-field" autocomplete="section-billing billing postal-code" data-sensitivity="pii" placeholder="ZIP" />
+              </div>
+              <div class="field">
+                <label for="bill-country">国家</label>
+                <input id="bill-country" name="b_country" type="text" autocomplete="section-billing billing country-name" data-sensitivity="none" placeholder="Country" />
+              </div>
+            </div>
+          </fieldset>
+
+          <label class="checkbox-line">
+            <input type="checkbox" id="sameAddressCheck" name="same_as_billing" value="yes" checked />
+            <span>收货地址与账单地址相同（取消勾选以启用独立收货区块）</span>
+          </label>
+
+          <fieldset id="shippingFieldset" class="section-box" disabled hidden>
+            <legend class="section-legend">收货地址（Shipping）</legend>
+            <div class="field-row">
+              <div class="field">
+                <label for="ship-name">收件人姓名</label>
+                <input id="ship-name" name="s_name" type="text" autocomplete="section-shipping shipping name" data-sensitivity="pii" placeholder="Shipping name" />
+              </div>
+              <div class="field">
+                <label for="ship-tel">收件人电话</label>
+                <input id="ship-tel" name="s_tel" type="tel" dir="ltr" class="mono ltr-field" autocomplete="section-shipping shipping tel" data-sensitivity="pii" placeholder="Shipping phone" />
+              </div>
+            </div>
+            <div class="field">
+              <label for="ship-addr">收货街道地址</label>
+              <input id="ship-addr" name="s_address" type="text" autocomplete="section-shipping shipping street-address" data-sensitivity="pii" placeholder="Shipping street" />
+            </div>
+            <div class="field-row three">
+              <div class="field">
+                <label for="ship-city">城市</label>
+                <input id="ship-city" name="s_city" type="text" autocomplete="section-shipping shipping address-level2" data-sensitivity="pii" placeholder="City" />
+              </div>
+              <div class="field">
+                <label for="ship-zip">邮编</label>
+                <input id="ship-zip" name="s_zip" type="text" dir="ltr" class="mono ltr-field" autocomplete="section-shipping shipping postal-code" data-sensitivity="pii" placeholder="ZIP" />
+              </div>
+              <div class="field">
+                <label for="ship-country">国家</label>
+                <input id="ship-country" name="s_country" type="text" autocomplete="section-shipping shipping country-name" data-sensitivity="none" placeholder="Country" />
+              </div>
+            </div>
+          </fieldset>
+
+          <div class="form-actions">
+            <button type="submit" class="primary-btn">本地模拟提交</button>
+            <button type="reset" class="ghost-btn">重置</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 06. 登录与密码管理 -->
+      <section id="sec-auth" class="card-panel" aria-labelledby="sec-auth-h">
+        <header class="panel-head">
+          <span class="panel-index">06</span>
+          <div class="panel-titles">
+            <h2 id="sec-auth-h">登录与密码管理器</h2>
+            <p>区分 <code>current-password</code>（匹配既有凭据）与 <code>new-password</code>（触发强密码生成建议）。重置时自动恢复隐藏密码状态。</p>
+          </div>
+        </header>
+
+        <div class="subgrid-2">
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>用户登录</h3>
+              <span class="badge" data-tone="neutral">current-password</span>
+            </div>
+            <form id="form-login" class="lab-form" data-form-label="登录表单" autocomplete="on" novalidate>
+              <div class="field">
+                <label for="login-user">用户名 / 邮箱</label>
+                <input id="login-user" name="username" type="text" dir="ltr" class="ltr-field" autocomplete="username" data-sensitivity="pii" placeholder="Username or email" />
+              </div>
+              <div class="field">
+                <label for="login-pass">当前密码</label>
+                <div class="input-with-btn">
+                  <input id="login-pass" name="password" type="password" dir="ltr" class="ltr-field" autocomplete="current-password" data-sensitivity="secret" placeholder="Current password" />
+                  <button type="button" class="inline-toggle" data-toggle-pw="login-pass" aria-pressed="false">显示</button>
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="primary-btn">本地模拟登录</button>
+                <button type="button" class="ghost-btn" id="fillLoginDemo">演示凭据</button>
+                <button type="reset" class="ghost-btn">重置</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>注册 / 改密</h3>
+              <span class="badge" data-tone="accent">new-password</span>
+            </div>
+            <form id="form-signup" class="lab-form" data-form-label="注册/改密表单" autocomplete="on" novalidate>
+              <div class="field">
+                <label for="signup-user">新账号邮箱</label>
+                <input id="signup-user" name="new_username" type="email" dir="ltr" class="ltr-field" autocomplete="username" data-sensitivity="pii" placeholder="new-user@example.com" />
+              </div>
+              <div class="field">
+                <label for="signup-pass">设置新密码</label>
+                <div class="input-with-btn">
+                  <input id="signup-pass" name="new_password" type="password" dir="ltr" class="ltr-field" autocomplete="new-password" data-sensitivity="secret" placeholder="点击测试浏览器强密码建议" />
+                  <button type="button" class="inline-toggle" data-toggle-pw="signup-pass" aria-pressed="false">显示</button>
+                </div>
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="primary-btn">本地模拟注册</button>
+                <button type="reset" class="ghost-btn">重置</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- 07. 一次性验证码 OTP -->
+      <section id="sec-otp" class="card-panel" aria-labelledby="sec-otp-h">
+        <header class="panel-head">
+          <span class="panel-index">07</span>
+          <div class="panel-titles">
+            <h2 id="sec-otp-h">一次性验证码（OTP / <code>one-time-code</code>）</h2>
+            <p>基于 HTML <code>autocomplete="one-time-code"</code> 填充提示（未调用 WebOTP API）。6 格分段框首格不设 <code>maxlength="1"</code> 截断，支持整串系统建议与局部粘贴覆盖。</p>
+          </div>
+        </header>
+
+        <div class="subgrid-2">
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>标准单框 OTP</h3>
+              <span class="badge" data-tone="neutral">6 位</span>
+            </div>
+            <form id="form-otp-single" class="lab-form" data-form-label="OTP 单框" novalidate>
+              <div class="field">
+                <label for="otp-single">6 位验证码</label>
+                <input id="otp-single" name="otp_single" type="text" dir="ltr" class="mono ltr-field" inputmode="numeric" autocomplete="one-time-code" data-sensitivity="secret" maxlength="6" placeholder="例如 482910" />
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="primary-btn">本地模拟验证</button>
+                <button type="reset" class="ghost-btn">重置</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>6 格分段 OTP</h3>
+              <span class="badge" data-tone="neutral">支持整串粘贴</span>
+            </div>
+            <form id="form-otp-boxes" class="lab-form" data-form-label="OTP 分段框" novalidate>
+              <input type="hidden" id="otpCombined" name="otp_combined" data-sensitivity="secret" value="" />
+              <div class="otp-boxes" id="otpBoxes" dir="ltr" role="group" aria-label="6 位分段验证码">
+                <input type="text" inputmode="numeric" autocomplete="one-time-code" data-sensitivity="secret" aria-label="第 1 位验证码" />
+                <input type="text" inputmode="numeric" autocomplete="off" data-sensitivity="secret" aria-label="第 2 位验证码" />
+                <input type="text" inputmode="numeric" autocomplete="off" data-sensitivity="secret" aria-label="第 3 位验证码" />
+                <input type="text" inputmode="numeric" autocomplete="off" data-sensitivity="secret" aria-label="第 4 位验证码" />
+                <input type="text" inputmode="numeric" autocomplete="off" data-sensitivity="secret" aria-label="第 5 位验证码" />
+                <input type="text" inputmode="numeric" autocomplete="off" data-sensitivity="secret" aria-label="第 6 位验证码" />
+              </div>
+              <div class="form-actions">
+                <button type="submit" class="primary-btn">本地模拟验证</button>
+                <button type="button" class="ghost-btn" id="fillOtpDemo">填入示例</button>
+                <button type="reset" class="ghost-btn">重置</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- 08. 无结构与 autocomplete="off" 同构对照 -->
+      <section id="sec-off" class="card-panel" aria-labelledby="sec-off-h">
+        <header class="panel-head">
+          <span class="panel-index">08</span>
+          <div class="panel-titles">
+            <h2 id="sec-off-h">无结构历史与 <code>autocomplete="off"</code> 同构对照</h2>
+            <p>使用完全相同的字段结构对比默认开启、仅表单 <code>off</code> 与仅字段 <code>off</code>，并将无结构历史词条独立成组。</p>
+          </div>
+        </header>
+
+        <div class="subgrid-2">
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>自由文本历史（默认 vs <code>off</code>）</h3>
+              <span class="badge" data-tone="neutral">name="n300"</span>
+            </div>
+            <form id="form-kv-on" class="lab-form" data-form-label="无结构 · 默认开启" novalidate>
+              <div class="field">
+                <label for="kv-on-input">This Is（默认允许历史联想）</label>
+                <input id="kv-on-input" name="n300" type="text" data-sensitivity="none" placeholder="输入自定义词条" />
+              </div>
+              <div class="preset-bar compact">
+                <button type="button" class="chip-btn" data-kv-target="kv-on-input" data-kv-val="Sparta">Sparta</button>
+                <button type="button" class="chip-btn" data-kv-target="kv-on-input" data-kv-val="Simpsons">Simpsons</button>
+                <button type="button" class="chip-btn" data-kv-target="kv-on-input" data-kv-val="Superman">Superman</button>
+              </div>
+            </form>
+            <form id="form-kv-off" class="lab-form mt-3" data-form-label="无结构 · autocomplete=off" autocomplete="off" novalidate>
+              <div class="field">
+                <label for="kv-off-input">This Is（表单与字段均 <code>off</code>）</label>
+                <input id="kv-off-input" name="n300" type="text" autocomplete="off" data-sensitivity="none" placeholder="对比是否屏蔽历史词条" />
+              </div>
+            </form>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>同构地址组 · 三态 <code>off</code> 对照</h3>
+              <span class="badge" data-tone="warn">控制变量</span>
+            </div>
+            <div class="off-stack">
+              <form id="form-cmp-default" class="lab-form compact-form" data-form-label="对照 A · 默认开启" novalidate>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="cmp-a-name">A 默认 · 姓名</label>
+                    <input id="cmp-a-name" name="name" type="text" data-sensitivity="pii" placeholder="默认（未设 off）" />
+                  </div>
+                  <div class="field">
+                    <label for="cmp-a-email">A 默认 · 邮箱</label>
+                    <input id="cmp-a-email" name="email" type="email" dir="ltr" class="ltr-field" data-sensitivity="pii" placeholder="默认（未设 off）" />
+                  </div>
+                </div>
+              </form>
+
+              <form id="form-cmp-formoff" class="lab-form compact-form" data-form-label="对照 B · 仅表单 off" autocomplete="off" novalidate>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="cmp-b-name">B 仅表单 off · 姓名</label>
+                    <input id="cmp-b-name" name="name" type="text" data-sensitivity="pii" placeholder="form autocomplete=off" />
+                  </div>
+                  <div class="field">
+                    <label for="cmp-b-email">B 仅表单 off · 邮箱</label>
+                    <input id="cmp-b-email" name="email" type="email" dir="ltr" class="ltr-field" data-sensitivity="pii" placeholder="form autocomplete=off" />
+                  </div>
+                </div>
+              </form>
+
+              <form id="form-cmp-fieldoff" class="lab-form compact-form" data-form-label="对照 C · 仅字段 off" novalidate>
+                <div class="field-row">
+                  <div class="field">
+                    <label for="cmp-c-name">C 仅字段 off · 姓名</label>
+                    <input id="cmp-c-name" name="name" type="text" autocomplete="off" data-sensitivity="pii" placeholder="input autocomplete=off" />
+                  </div>
+                  <div class="field">
+                    <label for="cmp-c-email">C 仅字段 off · 邮箱</label>
+                    <input id="cmp-c-email" name="email" type="email" dir="ltr" class="ltr-field" autocomplete="off" data-sensitivity="pii" placeholder="input autocomplete=off" />
+                  </div>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 09. 动态注入与 Shadow DOM -->
+      <section id="sec-modern" class="card-panel" aria-labelledby="sec-modern-h">
+        <header class="panel-head">
+          <span class="panel-index">09</span>
+          <div class="panel-titles">
+            <h2 id="sec-modern-h">动态注入与 Open Shadow DOM</h2>
+            <p>验证 SPA 后挂载表单节点及 Shadow Root 内部字段的自动填充与探测一致性；销毁节点时同步清理关联诊断数据。</p>
+          </div>
+        </header>
+
+        <div class="subgrid-2">
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>动态 DOM 挂载</h3>
+              <span class="badge" data-tone="neutral">运行时插入</span>
+            </div>
+            <p class="subcard-desc">动态注入含 <code>email</code> 与 <code>cc-number</code> 的新表单，统一接入自动填充探测与 BIN 解析。</p>
+            <div class="form-actions">
+              <button type="button" class="primary-btn" id="injectFormBtn">动态挂载新表单</button>
+              <button type="button" class="ghost-btn" id="clearInjectBtn">销毁节点</button>
+            </div>
+            <div id="dynamicMountPoint" class="mount-point">
+              <span class="mount-empty">尚未挂载动态表单</span>
+            </div>
+          </div>
+
+          <div class="subcard">
+            <div class="subcard-head">
+              <h3>Open Shadow DOM 封装表单</h3>
+              <span class="badge" data-tone="accent">#shadow-root</span>
+            </div>
+            <p class="subcard-desc">与宿主保持完全一致的表单外观与填充探测机制，开启「属性透视」可观察封装边界。</p>
+            <div id="shadowHost" class="shadow-host"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 右侧实时诊断面板（≤1360px 为抽屉，≤900px 为底部面板） -->
+    <aside id="telemetryPanel" class="telemetry" aria-label="实时诊断日志">
+      <div class="telemetry-head" id="telemetryHandle">
+        <div class="telemetry-title-wrap">
+          <h2>实时诊断日志</h2>
+          <span class="mobile-pill mono" id="mobileLogHint">已探测 0</span>
+        </div>
+        <div class="telemetry-head-actions">
+          <button type="button" class="micro-btn" id="clearLogBtn">清空</button>
+          <button type="button" class="micro-btn drawer-close-btn" id="closeDrawerBtn" aria-label="展开或收起日志抽屉">展开</button>
+        </div>
+      </div>
+
+      <div class="telemetry-meta">
+        <div class="stat-box" title="通过 PerformanceObserver 与 CSP connect-src/form-action 'none' 监测的非同源请求数">
+          <span class="stat-label">外部网络请求</span>
+          <span id="extReqCount" class="stat-val safe">0</span>
+        </div>
+        <div class="stat-box" title="当前页面去重后的已探测自动填充字段数">
+          <span class="stat-label">填充字段（去重）</span>
+          <span id="autofillCount" class="stat-val">0</span>
+        </div>
+      </div>
+
+      <div id="eventLog" class="event-log" role="log">
+        <div class="log-empty">
+          <svg viewBox="0 0 64 40" width="56" height="36" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <rect x="4" y="6" width="38" height="4" rx="2" opacity="0.45"></rect>
+            <rect x="4" y="17" width="52" height="4" rx="2" opacity="0.3"></rect>
+            <rect x="4" y="28" width="28" height="4" rx="2" opacity="0.2"></rect>
+          </svg>
+          <p class="t">尚无事件</p>
+          <p class="h">聚焦任一输入框并从浏览器建议中选择一项；点击日志可定位对应字段</p>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- 移动端/窄屏抽屉遮罩 -->
+  <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+
+  <!-- 本地安全拦截弹窗（含无 showModal 降级） -->
+  <dialog id="submitDialog" class="modal" aria-labelledby="dialogTitle">
+    <div class="modal-head">
+      <h3 id="dialogTitle">本地安全拦截 · 本次未发送请求</h3>
+      <button type="button" class="micro-btn" id="closeDialogBtn">关闭</button>
+    </div>
+    <div class="modal-body">
+      <p class="dialog-sub">以下按浏览器真实 <code>FormData(form)</code> 语义整理（禁用字段已排除，密码 / CVC / OTP / 卡号 / 账号均已脱敏）：</p>
+      <pre id="dialogPayload" class="payload-pre"></pre>
+    </div>
+    <div class="modal-foot">
+      <span class="badge" data-tone="success"><i class="dot" aria-hidden="true"></i>CSP form-action 'none'</span>
+      <button type="button" class="primary-btn" id="confirmDialogBtn">知道了</button>
+    </div>
+  </dialog>
+
+  <!-- 快捷键说明弹窗 -->
+  <dialog id="shortcutDialog" class="modal" aria-labelledby="shortcutTitle">
+    <div class="modal-head">
+      <h3 id="shortcutTitle">快捷键说明</h3>
+      <button type="button" class="micro-btn" id="closeShortcutBtn">关闭</button>
+    </div>
+    <div class="modal-body">
+      <dl class="shortcut-list">
+        <div><dt><kbd>I</kbd></dt><dd>开启 / 关闭字段属性透视</dd></div>
+        <div><dt><kbd>L</kbd></dt><dd>展开 / 收起实时诊断日志抽屉（窄屏）</dd></div>
+        <div><dt><kbd>T</kbd></dt><dd>循环切换主题（系统 / 浅色 / 暗色）</dd></div>
+        <div><dt><kbd>1</kbd> – <kbd>9</kbd></dt><dd>快速跳转到对应编号测试模块</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>关闭当前弹窗或日志抽屉</dd></div>
+      </dl>
+      <p class="bin-hint">在输入框内打字时自动忽略单键快捷键。</p>
+    </div>
+  </dialog>
+
+  <footer class="site-foot">
+    <span class="mono">Autofill Lab · v2.0</span>
+    <span>纯静态本地运行 · 零外部资源 · 灵感源自 Chromium Autofill Smoke Test（非官方项目）</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
